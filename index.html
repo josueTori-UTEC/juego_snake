@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Snake — UTEC Evolution</title>
+  <style>
+    :root {
+      --bg-dark: #0b0f12;
+      --panel-dark: #12181f;
+      --panel-2-dark: #0f141a;
+      --text-dark: #e6eef6;
+      --muted-dark: #93a4b8;
+      --bg-light: #f3f4f6;
+      --panel-light: #ffffff;
+      --panel-2-light: #f0f0f0;
+      --text-light: #1f2937;
+      --muted-light: #6b7280;
+      --accent: #60a5fa;
+      --danger: #f87171;
+      --snake: #5eead4;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      transition: background 0.4s ease, color 0.4s ease;
+    }
+    body.dark {
+      background: radial-gradient(1000px 600px at 70% 0%, #10161d, var(--bg-dark));
+      color: var(--text-dark);
+    }
+    body.light {
+      background: radial-gradient(1000px 600px at 70% 0%, #e5e7eb, var(--bg-light));
+      color: var(--text-light);
+    }
+    .card {
+      width: min(92vw, 560px);
+      border-radius: 20px;
+      padding: 16px;
+      border: 1px solid #1c2632;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      position: relative;
+      transition: background 0.4s ease, color 0.4s ease;
+    }
+    body.dark .card {
+      background: linear-gradient(180deg, var(--panel-dark), var(--panel-2-dark));
+    }
+    body.light .card {
+      background: linear-gradient(180deg, var(--panel-light), var(--panel-2-light));
+      border-color: #d1d5db;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .title { font-weight: 700; }
+    .scoreboard { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .score { background: rgba(0,0,0,0.15); border-radius: 10px; padding: 6px 10px; }
+    body.light .score { background: rgba(255,255,255,0.6); }
+    .overlay-top { position: absolute; top: -35px; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 10; }
+    .overlay-top .msg { background: rgba(0, 0, 0, 0.5); padding: 6px 14px; border-radius: 12px; font-weight: 700; }
+    body.light .overlay-top .msg { background: rgba(255, 255, 255, 0.8); color: var(--text-light); }
+    canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; border-radius: 16px; border: 1px solid #1f2b39; }
+    button { background: linear-gradient(180deg, #0d1721, #0a121a); color: var(--text-dark); border: 1px solid #203042; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    body.light button { background: linear-gradient(180deg, #f9fafb, #e5e7eb); color: #111827; border-color: #cbd5e1; }
+  </style>
+</head>
+<body class="dark">
+  <div class="card">
+    <div class="header">
+      <div class="title">🐍 Snake — UTEC Evolution</div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button id="themeToggle">🌙/☀️</button>
+        <img src="https://upload.wikimedia.org/wikipedia/commons/f/f0/Logo_UTEC.png" alt="UTEC" style="height:32px;background:#fff;padding:2px;border-radius:4px;">
+      </div>
+    </div>
+
+    <div class="scoreboard">
+      <div class="score">Puntos: <strong id="score">0</strong></div>
+      <div class="score">Récord: <strong id="best">0</strong></div>
+      <div class="score">Nivel: <strong id="speed">Medio</strong></div>
+      <div class="score">Vidas: <strong id="lives">3</strong></div>
+    </div>
+
+    <div class="overlay-top" id="overlay"><div class="msg" id="overlayMsg"></div></div>
+
+    <canvas id="game" width="400" height="400"></canvas>
+
+    <div style="margin-top:10px;display:flex;gap:10px;justify-content:center;">
+      <button id="toggle">⏯ Pausar</button>
+      <button id="restart">🔄 Reiniciar</button>
+      <button id="speedBtn">⚡ Nivel</button>
+    </div>
+
+    <p style="font-size:13px;margin-top:8px;">Come las <span style='color:var(--accent)'>bolitas azules</span> para ganar puntos y evita las <span style='color:var(--danger)'>rojas</span>. Si comes una roja, pierdes una vida. 🎓</p>
+  </div>
+
+  <script>
+  (function(){
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const livesEl = document.getElementById('lives');
+    const overlay = document.getElementById('overlay');
+    const overlayMsg = document.getElementById('overlayMsg');
+    const toggleBtn = document.getElementById('toggle');
+    const restartBtn = document.getElementById('restart');
+    const speedBtn = document.getElementById('speedBtn');
+    const themeToggle = document.getElementById('themeToggle');
+
+    const size = 20;
+    const cols = canvas.width / size;
+    const rows = canvas.height / size;
+    const SPEEDS = [180, 130, 95];
+    const SPEED_LABELS = ['Fácil','Medio','Rápido'];
+    let speedIndex = 1;
+
+    let snake, dir, nextDir, food, trap, score, best, timer, paused, gameOver, lives, currentSpeed;
+
+    function init(){
+      snake = [ {x:10,y:10}, {x:9,y:10}, {x:8,y:10} ];
+      dir = {x:1,y:0}; nextDir = {x:1,y:0};
+      score = 0; paused = false; gameOver = false; lives = 3;
+      food = randomCell(); trap = randomCell();
+      best = Number(localStorage.getItem('snakeUTECScore')||0);
+      currentSpeed = SPEEDS[speedIndex];
+      updateUI();
+      startTimer();
+      draw();
+    }
+
+    function startTimer(){ if(timer) clearInterval(timer); timer = setInterval(tick, currentSpeed); }
+
+    function updateUI(){ scoreEl.textContent = score; bestEl.textContent = best; livesEl.textContent = lives; document.getElementById('speed').textContent = SPEED_LABELS[speedIndex]; }
+
+    function tick(){ if(paused || gameOver) { draw(); return; } update(); draw(); }
+
+    function update(){
+      if((dir.x === 0 && nextDir.x !== 0) || (dir.y === 0 && nextDir.y !== 0)) dir = nextDir;
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+      if(head.x < 0 || head.y < 0 || head.x >= cols || head.y >= rows || snake.some(s => s.x===head.x && s.y===head.y)){
+        loseLife('⚠️ Chocaste'); return;
+      }
+      snake.unshift(head);
+      if(head.x === food.x && head.y === food.y){
+        score++; if(score > best){ best = score; localStorage.setItem('snakeUTECScore', String(best)); }
+        currentSpeed = Math.max(60, currentSpeed - 5);
+        food = randomCell(); trap = randomCell(); startTimer();
+      } else if(head.x === trap.x && head.y === trap.y){
+        loseLife('💀 Comiste una trampa roja'); trap = randomCell();
+      } else snake.pop();
+      updateUI();
+    }
+
+    function loseLife(msg){ lives--; overlayMsg.textContent = msg; showOverlay(); if(lives <= 0){ return endGame(); } resetPosition(); }
+
+    function resetPosition(){ snake = [ {x:10,y:10}, {x:9,y:10}, {x:8,y:10} ]; dir = {x:1,y:0}; nextDir = {x:1,y:0}; }
+
+    function endGame(){ gameOver = true; overlayMsg.textContent = '🎓 Fin del juego - UTEC'; showOverlay(); }
+
+    function showOverlay(){ overlay.hidden = false; setTimeout(()=>{ overlay.hidden = true; }, 2000); }
+
+    function randomCell(){ let x, y, ok=false; while(!ok){ x=Math.floor(Math.random()*cols); y=Math.floor(Math.random()*rows); ok=!snake.some(s=>s.x===x&&s.y===y); } return {x,y}; }
+
+    function draw(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      drawBall(food.x, food.y, '#60a5fa');
+      drawBall(trap.x, trap.y, '#f87171');
+      snake.forEach((s,i)=> drawBall(s.x,s.y,i===0?'#5eead4':'#9ac3ff'));
+    }
+
+    function drawBall(x,y,color){ ctx.beginPath(); ctx.arc(x*size+size/2,y*size+size/2,size*0.35,0,Math.PI*2); ctx.fillStyle=color; ctx.fill(); }
+
+    window.addEventListener('keydown', e => {
+      const k = e.key;
+      if(k==='ArrowUp') nextDir={x:0,y:-1};
+      else if(k==='ArrowDown') nextDir={x:0,y:1};
+      else if(k==='ArrowLeft') nextDir={x:-1,y:0};
+      else if(k==='ArrowRight') nextDir={x:1,y:0};
+      else if(k===' '){ paused=!paused; overlayMsg.textContent = paused?'Pausa':'Reanudado'; showOverlay(); }
+      else if(k==='r'||k==='R'){ restart(); }
+    });
+
+    toggleBtn.addEventListener('click', ()=>{ paused=!paused; overlayMsg.textContent = paused?'Pausa':'Reanudado'; showOverlay(); });
+    restartBtn.addEventListener('click', ()=> restart());
+    speedBtn.addEventListener('click', ()=>{ speedIndex=(speedIndex+1)%SPEEDS.length; currentSpeed=SPEEDS[speedIndex]; startTimer(); updateUI(); });
+
+    themeToggle.addEventListener('click', ()=>{
+      const body = document.body;
+      if(body.classList.contains('dark')){
+        body.classList.remove('dark');
+        body.classList.add('light');
+      } else {
+        body.classList.remove('light');
+        body.classList.add('dark');
+      }
+    });
+
+    function restart(){ clearInterval(timer); init(); }
+    init();
+  })();
+  </script>
+</body>
+</html>
